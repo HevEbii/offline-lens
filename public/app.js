@@ -36,7 +36,7 @@ const isStandalone = matchMedia('(display-mode: standalone)').matches || navigat
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 let installEvent = null;
 if (isStandalone) {
-  $('installStep').textContent = 'App installed on your home screen. ✓';
+  $('installStep').innerHTML = '<b>Installed on your home screen.</b> Nice.';
 } else if (isIOS) {
   $('installHow').textContent = 'In Safari, tap the Share button, then "Add to Home Screen". Then open the app from your home screen and continue there.';
 } else {
@@ -71,6 +71,9 @@ function onWorker(e) {
   if (m.type === 'progress') {
     const pct = m.total ? Math.min(100, (m.loaded / m.total) * 100) : 0;
     $('bar').style.width = pct.toFixed(1) + '%';
+    setIris(0.1 + pct / 100 * 0.9);
+    $('irisNum').hidden = false;
+    $('irisNum').textContent = Math.floor(pct) + '%';
     $('progressText').textContent = `Downloading the AI: ${mb(m.loaded)} MB of ${mb(m.total)} MB`;
     if (pendingRetry && current) current.el.textContent = `Switching to safe mode. Downloading: ${mb(m.loaded)} MB of ${mb(m.total)} MB…`;
     setPill('Downloading…');
@@ -89,7 +92,8 @@ function onWorker(e) {
     startWorker();
   } else if (m.type === 'ready') {
     store(false, '1');
-    setPill(m.device === 'webgpu' ? 'Ready, works offline' : 'Ready (safe mode), works offline', true);
+    setPill(m.device === 'webgpu' ? 'Ready offline' : 'Ready offline (safe mode)', true);
+    setIris(1);
     showApp();
     if (pendingRetry && current) {
       const q = pendingRetry.question;
@@ -99,10 +103,13 @@ function onWorker(e) {
     }
   } else if (m.type === 'token' && current && m.id === current.id) {
     current.el.classList.remove('thinking');
+    current.el.classList.add('caret');
     current.el.textContent = m.text;
+    $('photo').classList.remove('scanning');
     scrollDown();
   } else if (m.type === 'done' && current && m.id === current.id) {
-    current.el.textContent = m.text || '(No answer. Try asking another way.)';
+    current.el.textContent = m.text || 'No answer this time. Try asking in a different way.';
+    try { navigator.vibrate?.(18); } catch {}
     finish();
   } else if (m.type === 'error') {
     if (current && m.id === current.id) {
@@ -122,9 +129,24 @@ function onWorker(e) {
 }
 
 function setPill(text, ok = false) {
-  $('pill').textContent = text;
+  $('pill').lastElementChild.textContent = text;
   $('pill').classList.toggle('ok', ok);
+  $('pill').classList.toggle('busy', !ok && !/Not/.test(text));
 }
+
+// ---------- lens iris (opens as the AI downloads) ----------
+const BLADES = 7;
+$('blades').innerHTML = Array.from({ length: BLADES }, (_, i) =>
+  `<path class="blade" style="--a:${(360 / BLADES) * i}deg" d="M-12 0 L120 -30 L120 90 L-12 70 Z"/>`).join('');
+function setIris(open) {
+  // open: 0 (closed) to 1 (wide open)
+  const r = 4 + open * 62;
+  document.querySelectorAll('.blade').forEach((b, i) => {
+    const a = (360 / BLADES) * i;
+    b.style.transform = `rotate(${a}deg) translate(${r}px, ${-r * 0.55}px) rotate(${-18 + open * 10}deg)`;
+  });
+}
+setIris(0.25);
 
 function showSetupError(text) {
   $('setup').hidden = false;
@@ -149,6 +171,7 @@ $('downloadBtn').addEventListener('click', async () => {
   $('downloadBtn').disabled = true;
   $('setupError').hidden = true;
   $('progressWrap').hidden = false;
+  $('iris').classList.add('breathe');
   try { await navigator.storage?.persist?.(); } catch {}
   startWorker();
 });
@@ -180,6 +203,8 @@ async function onPick(e) {
   const img = $('preview');
   if (img.src) URL.revokeObjectURL(img.src);
   img.src = url;
+  $('photo').classList.add('empty');
+  void img.offsetWidth; // restart the "develop" animation
   $('photo').classList.remove('empty');
   $('chat').textContent = '';
   $('question').focus({ preventScroll: true });
@@ -208,7 +233,9 @@ function ask(q) {
   if (!q || busy) return;
   if (!photoBlob) { bubble('ai err', 'First take a photo or choose one from your gallery.'); return; }
   bubble('me', q);
-  const el = bubble('ai thinking', 'Thinking…');
+  const el = bubble('ai thinking', '');
+  el.innerHTML = '<span class="dots" aria-label="Thinking"><i></i><i></i><i></i></span>';
+  $('photo').classList.add('scanning');
   current = { id: nextId++, el, question: q };
   busy = true;
   $('askBtn').hidden = true;
@@ -218,6 +245,8 @@ function ask(q) {
 }
 
 function finish() {
+  if (current) current.el.classList.remove('caret', 'thinking');
+  $('photo').classList.remove('scanning');
   busy = false;
   current = null;
   $('askBtn').hidden = false;
@@ -226,6 +255,15 @@ function finish() {
 }
 
 $('askForm').addEventListener('submit', (e) => { e.preventDefault(); ask($('question').value); });
+$('newBtn').addEventListener('click', () => {
+  if (busy) return;
+  photoBlob = null;
+  const img = $('preview');
+  if (img.src) URL.revokeObjectURL(img.src);
+  img.removeAttribute('src');
+  $('photo').classList.add('empty');
+  $('chat').textContent = '';
+});
 $('stopBtn').addEventListener('click', () => worker && worker.postMessage({ type: 'stop' }));
 
 // ---------- start ----------
@@ -235,6 +273,7 @@ if (store(true) === '1') {
   $('downloadBtn').disabled = true;
   $('progressWrap').hidden = false;
   $('progressText').textContent = 'Loading the AI from your phone…';
+  $('iris').classList.add('breathe');
   setPill('Loading');
   startWorker();
 } else {

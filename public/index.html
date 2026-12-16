@@ -5,55 +5,85 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Offline Lens</title>
 <meta name="description" content="Ask questions about your photos with an AI that runs on your phone, even with no internet.">
-<meta name="theme-color" content="#1b3cff">
+<meta name="theme-color" content="#eef1f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b1020" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Offline Lens">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preload" href="fonts/grotesk.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span class="dot"></span>Offline Lens</div>
-  <span id="pill" class="pill">Not set up</span>
+  <div class="brand"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="5.5"/><circle cx="13.6" cy="9.6" r="1.5"/></svg>Offline Lens</div>
+  <span id="pill" class="pill"><i></i><span>Not set up</span></span>
 </header>
 
 <main>
   <section id="setup" class="setup" hidden>
-    <h1>Your own AI that sees photos. No internet needed.</h1>
-    <p>Take a photo or pick one from your gallery, then ask anything about it. Everything stays on your phone.</p>
+    <div class="iris-wrap">
+      <svg id="iris" class="iris" viewBox="-100 -100 200 200" aria-hidden="true">
+        <defs>
+          <clipPath id="lensClip"><circle r="86"/></clipPath>
+          <radialGradient id="glass" cx="35%" cy="30%" r="80%">
+            <stop offset="0" stop-color="#9fb4ff"/><stop offset=".45" stop-color="#2b4cff"/><stop offset="1" stop-color="#0b1440"/>
+          </radialGradient>
+        </defs>
+        <circle r="96" class="ring"/>
+        <circle r="86" fill="url(#glass)"/>
+        <g clip-path="url(#lensClip)" id="blades"></g>
+        <circle r="86" class="rim"/>
+      </svg>
+      <div class="iris-num" id="irisNum" hidden>0%</div>
+    </div>
+    <h1>An AI that sees your photos, right on your phone</h1>
+    <p class="lede">Point, shoot and ask. Nothing leaves your phone, and after setup it works with no signal at all.</p>
     <ol class="steps">
-      <li id="installStep">Add this app to your home screen first. <span id="installHow"></span></li>
-      <li>Connect to Wi‑Fi and tap the button below. It downloads the AI once (about 450 to 550 MB).</li>
-      <li>After that it works in airplane mode.</li>
+      <li><div id="installStep"><b>Add to your home screen.</b> <span id="installHow"></span></div></li>
+      <li><div><b>Download the AI once</b> on Wi‑Fi, about 370 to 550 MB.</div></li>
+      <li><div><b>Go offline.</b> It keeps working in airplane mode.</div></li>
     </ol>
-    <button id="installBtn" class="ghost" hidden>Install app</button>
-    <button id="downloadBtn" class="primary">Download the AI</button>
+    <div class="actions">
+      <button id="installBtn" class="btn ghost" hidden>Install app</button>
+      <button id="downloadBtn" class="btn primary">Download the AI</button>
+    </div>
     <div id="progressWrap" class="progress" hidden>
       <div class="bar"><div id="bar"></div></div>
       <div id="progressText" class="small">Starting…</div>
       <div class="small">Keep this screen open until it finishes.</div>
     </div>
-    <p id="setupError" class="error" hidden></p>
+    <p id="setupError" class="notice" role="alert" hidden></p>
   </section>
 
   <section id="app" class="app" hidden>
     <div id="photo" class="photo empty">
-      <img id="preview" alt="">
-      <div class="placeholder">Take a photo or choose one to start</div>
+      <img id="preview" alt="Your photo">
+      <span class="br tl"></span><span class="br tr"></span><span class="br bl"></span><span class="br brr"></span>
+      <div class="scan" aria-hidden="true"></div>
+      <div class="placeholder">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.6l1.3-1.8A1.5 1.5 0 0 1 10.6 3.6h2.8a1.5 1.5 0 0 1 1.2.6L15.9 6h1.6A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.4" r="3.4"/></svg>
+        <span>Take a photo or pick one to start</span>
+      </div>
     </div>
-    <div class="pick">
-      <label class="primary">
-        <input id="cameraInput" type="file" accept="image/*" capture="environment">
-        📷 Camera
-      </label>
-      <label class="ghost">
+    <div class="deck">
+      <label class="side" title="Choose from gallery">
         <input id="galleryInput" type="file" accept="image/*">
-        🖼️ Gallery
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="m4 17 5-4.5 3.5 3 3-2.5 4.5 4"/></svg>
+        <span>Gallery</span>
       </label>
+      <label class="shutter" title="Take a photo">
+        <input id="cameraInput" type="file" accept="image/*" capture="environment">
+        <span class="shutter-in"></span>
+        <span class="sr">Take photo</span>
+      </label>
+      <button id="newBtn" class="side" type="button" title="Start over">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v3.8h3.8"/></svg>
+        <span>Clear</span>
+      </button>
     </div>
     <div id="chips" class="chips"></div>
     <div id="chat" class="chat" aria-live="polite"></div>
@@ -61,9 +91,9 @@
 </main>
 
 <form id="askForm" class="ask" hidden>
-  <input id="question" type="text" placeholder="Ask about the photo…" autocomplete="off" enterkeyhint="send">
-  <button id="askBtn" class="primary" type="submit">Ask</button>
-  <button id="stopBtn" class="ghost" type="button" hidden>Stop</button>
+  <input id="question" type="text" placeholder="Ask about the photo" autocomplete="off" enterkeyhint="send">
+  <button id="askBtn" class="send" type="submit" aria-label="Ask"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg></button>
+  <button id="stopBtn" class="send stop" type="button" aria-label="Stop" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg></button>
 </form>
 
 <script src="app.js" type="module"></script>
