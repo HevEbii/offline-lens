@@ -1,5 +1,6 @@
 const $ = (id) => document.getElementById(id);
 const SETUP_KEY = 'offlineLens.setupDone';
+const CPU_KEY = 'offlineLens.cpuMode';
 const SUGGESTIONS = ['What is in this photo?', 'Read any text in it', 'Describe it in detail', 'What colors do you see?'];
 
 let worker = null;
@@ -8,13 +9,26 @@ let busy = false;
 let current = null;
 let nextId = 1;
 
-function store(get, val) {
-  try { return get ? localStorage.getItem(SETUP_KEY) : localStorage.setItem(SETUP_KEY, val); } catch { return null; }
+function store(get, val, key = SETUP_KEY) {
+  try { return get ? localStorage.getItem(key) : localStorage.setItem(key, val); } catch { return null; }
 }
+const forceCpu = () => store(true, null, CPU_KEY) === '1' || new URLSearchParams(location.search).has('cpu');
+let pendingRetry = null;
 
 // ---------- offline shell ----------
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
+  // The first visit isn't served by the offline helper yet. Reload once it takes
+  // over, so the AI can use all CPU cores.
+  if (!self.crossOriginIsolated) {
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      try {
+        if (sessionStorage.getItem('offlineLens.reloaded') || worker) return;
+        sessionStorage.setItem('offlineLens.reloaded', '1');
+      } catch { return; }
+      location.reload();
+    });
+  }
 }
 
 // ---------- install help ----------
@@ -47,7 +61,7 @@ function startWorker() {
   worker = new Worker('worker.js', { type: 'module' });
   worker.addEventListener('message', onWorker);
   worker.addEventListener('error', (e) => showSetupError('The AI could not start on this phone. ' + (e.message || '')));
-  worker.postMessage({ type: 'load' });
+  worker.postMessage({ type: 'load', forceCpu: forceCpu() });
 }
 
 function mb(n) { return Math.round(n / 1048576); }
@@ -58,14 +72,31 @@ function onWorker(e) {
     const pct = m.total ? Math.min(100, (m.loaded / m.total) * 100) : 0;
     $('bar').style.width = pct.toFixed(1) + '%';
     $('progressText').textContent = `Downloading the AI: ${mb(m.loaded)} MB of ${mb(m.total)} MB`;
+    if (pendingRetry && current) current.el.textContent = `Switching to safe mode. Downloading: ${mb(m.loaded)} MB of ${mb(m.total)} MB…`;
     setPill('Downloading…');
   } else if (m.type === 'status') {
     $('progressText').textContent = m.text;
     setPill(m.text.replace('…', ''));
+  } else if (m.type === 'cpuMode') {
+    store(false, '1', CPU_KEY);
+  } else if (m.type === 'gpuFailed') {
+    // Graphics chip failed while answering: restart the AI in the safer CPU mode and ask again.
+    store(false, '1', CPU_KEY);
+    pendingRetry = { question: current?.question };
+    if (current) current.el.textContent = 'Your phone\'s graphics chip had trouble, so I\'m switching to the safer mode. The first time, this downloads about 370 MB (use Wi‑Fi)…';
+    worker.terminate();
+    worker = null;
+    startWorker();
   } else if (m.type === 'ready') {
     store(false, '1');
-    setPill('Ready, works offline', true);
+    setPill(m.device === 'webgpu' ? 'Ready, works offline' : 'Ready (safe mode), works offline', true);
     showApp();
+    if (pendingRetry && current) {
+      const q = pendingRetry.question;
+      pendingRetry = null;
+      current.el.textContent = 'Thinking…';
+      worker.postMessage({ type: 'ask', id: current.id, image: photoBlob, question: q });
+    }
   } else if (m.type === 'token' && current && m.id === current.id) {
     current.el.classList.remove('thinking');
     current.el.textContent = m.text;
@@ -78,6 +109,11 @@ function onWorker(e) {
       current.el.classList.remove('thinking');
       current.el.classList.add('err');
       current.el.textContent = m.text;
+      finish();
+    } else if (pendingRetry && current) {
+      current.el.classList.add('err');
+      current.el.textContent = m.text;
+      pendingRetry = null;
       finish();
     } else {
       showSetupError(m.text);
@@ -173,7 +209,7 @@ function ask(q) {
   if (!photoBlob) { bubble('ai err', 'First take a photo or choose one from your gallery.'); return; }
   bubble('me', q);
   const el = bubble('ai thinking', 'Thinking…');
-  current = { id: nextId++, el };
+  current = { id: nextId++, el, question: q };
   busy = true;
   $('askBtn').hidden = true;
   $('stopBtn').hidden = false;

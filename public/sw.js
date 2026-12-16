@@ -1,6 +1,6 @@
 // Keeps the app itself available with no internet.
 // (The AI model files are stored separately by the AI library.)
-const CACHE = 'offline-lens-v1';
+const CACHE = 'offline-lens-v2';
 const SHELL = [
   './', 'index.html', 'style.css', 'app.js', 'worker.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
@@ -20,6 +20,16 @@ self.addEventListener('activate', (e) => {
   );
 });
 
+// Adds the headers that let the AI use several CPU cores at once.
+function isolate(res) {
+  if (!res || res.status === 0 || res.type === 'opaque') return res;
+  const h = new Headers(res.headers);
+  h.set('Cross-Origin-Opener-Policy', 'same-origin');
+  h.set('Cross-Origin-Embedder-Policy', 'require-corp');
+  h.set('Cross-Origin-Resource-Policy', 'same-origin');
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
+}
+
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
@@ -28,8 +38,10 @@ self.addEventListener('fetch', (e) => {
     fetch(e.request)
       .then((res) => {
         if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
-        return res;
+        return isolate(res);
       })
-      .catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || caches.match('index.html')))
+      .catch(() => caches.match(e.request, { ignoreSearch: true })
+        .then((r) => r || caches.match('index.html'))
+        .then(isolate))
   );
 });
