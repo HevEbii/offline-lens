@@ -35,7 +35,7 @@ button:disabled{opacity:.5}
 .msg.me{align-self:flex-end;background:var(--blue);color:#fff;border-bottom-right-radius:4px}
 .msg.ai{align-self:flex-start;background:var(--soft);border-bottom-left-radius:4px}
 .msg.ai.thinking{color:var(--muted)}
-.msg.err{color:var(--err)}
+.msg.err{background:light-dark(#fff4e0,#3a2a10);color:var(--ink);border:1.5px solid #f0a020}
 .ask{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line)}
 .ask input{flex:1;font:inherit;font-size:16px;min-height:50px;border-radius:14px;border:1.5px solid var(--line);padding:0 14px;background:var(--bg);color:var(--ink)}
 @media(prefers-reduced-motion:reduce){#bar{transition:none}}

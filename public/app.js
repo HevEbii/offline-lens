@@ -60,7 +60,7 @@ function startWorker() {
   if (worker) return;
   worker = new Worker('worker.js', { type: 'module' });
   worker.addEventListener('message', onWorker);
-  worker.addEventListener('error', (e) => showSetupError('The AI could not start on this phone. ' + (e.message || '')));
+  worker.addEventListener('error', (e) => showSetupError("The AI couldn't start on this phone. Close the app, open it again, and tap Try again."));
   worker.postMessage({ type: 'load', forceCpu: forceCpu() });
 }
 

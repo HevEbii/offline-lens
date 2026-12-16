@@ -123,14 +123,21 @@ async function load({ forceCpu = false } = {}) {
 }
 
 function friendly(err) {
-  const msg = String(err && err.message || err);
-  if (/fetch|network|Failed to load/i.test(msg)) {
-    return 'Could not download the AI. Connect to Wi-Fi for the first setup, then try again.';
+  // Turn technical errors into plain words. The details still go to the console.
+  const msg = String((err && err.message) || err);
+  if (/fetch|network|Failed to load|NetworkError|404|ERR_/i.test(msg)) {
+    return "Couldn't download the AI. Check that you're on Wi‑Fi or mobile data, then tap Try again. You only need internet for this first download.";
   }
-  if (/memory|allocation|OOM/i.test(msg)) {
-    return 'Your phone ran out of memory. Close other apps and try again.';
+  if (/memory|allocat|OOM|out of range|RangeError/i.test(msg)) {
+    return 'Your phone ran out of memory. Close some other apps, then try again.';
   }
-  return 'Something went wrong: ' + msg;
+  if (/quota|storage|space/i.test(msg)) {
+    return "There isn't enough free space on your phone. The AI needs about 600 MB. Free up some space, then try again.";
+  }
+  if (/image|decode|RawImage/i.test(msg)) {
+    return "Couldn't read that photo. Try taking a new one or picking a different picture.";
+  }
+  return 'Sorry, the AI had a problem with that. Please try again. If it keeps happening, close the app and open it again.';
 }
 
 async function ask({ id, image, question }) {
