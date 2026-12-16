@@ -16,19 +16,41 @@ const forceCpu = () => store(true, null, CPU_KEY) === '1' || new URLSearchParams
 let pendingRetry = null;
 
 // ---------- offline shell ----------
+let updating = false;
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
-  // The first visit isn't served by the offline helper yet. Reload once it takes
-  // over, so the AI can use all CPU cores.
-  if (!self.crossOriginIsolated) {
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      try {
-        if (sessionStorage.getItem('offlineLens.reloaded') || worker) return;
-        sessionStorage.setItem('offlineLens.reloaded', '1');
-      } catch { return; }
-      location.reload();
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    const offer = () => {
+      // Only offer an update when a new version is downloaded and waiting.
+      if (reg.waiting && navigator.serviceWorker.controller) $('updateBar').hidden = false;
+    };
+    offer();
+    reg.addEventListener('updatefound', () => {
+      const nw = reg.installing;
+      nw?.addEventListener('statechange', () => { if (nw.state === 'installed') offer(); });
     });
-  }
+    const check = () => { if (navigator.onLine) reg.update().catch(() => {}); };
+    addEventListener('online', check);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+    setInterval(check, 30 * 60 * 1000);
+    $('updateBtn').addEventListener('click', () => {
+      updating = true;
+      $('updateBtn').disabled = true;
+      $('updateBtn').textContent = 'Updating…';
+      if (reg.waiting) reg.waiting.postMessage('skipWaiting');
+      else location.reload();
+    });
+  }).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (updating) { location.reload(); return; }
+    // The first visit isn't served by the offline helper yet. Reload once it takes
+    // over, so the AI can use all CPU cores.
+    if (self.crossOriginIsolated) return;
+    try {
+      if (sessionStorage.getItem('offlineLens.reloaded') || worker) return;
+      sessionStorage.setItem('offlineLens.reloaded', '1');
+    } catch { return; }
+    location.reload();
+  });
 }
 
 // ---------- install help ----------

@@ -32,6 +32,11 @@ svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-l
 @keyframes blink{50%{opacity:.3}}
 @keyframes ping{70%{box-shadow:0 0 0 7px #22c55e00}100%{box-shadow:0 0 0 0 #22c55e00}}
 
+/* update banner */
+.update{position:sticky;top:calc(58px + env(safe-area-inset-top));z-index:5;margin:4px 14px 0;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 10px 10px 16px;border-radius:18px;color:#fff;background:linear-gradient(135deg,var(--lens),var(--violet));box-shadow:0 12px 26px -12px #2b4cffcc;font-weight:600;font-size:15px;animation:drop .5s var(--ease)}
+.update button{flex:none;font:inherit;font-weight:800;min-height:40px;padding:0 16px;border-radius:12px;border:0;background:#fff;color:var(--lens);cursor:pointer;transition:transform .15s}
+.update button:active{transform:scale(.94)}
+@keyframes drop{from{opacity:0;transform:translateY(-16px)}}
 main{max-width:640px;margin:0 auto;padding:8px 18px 18px}
 
 /* setup */
