@@ -160,7 +160,7 @@ async function ask({ id, image, question, history = [] }) {
     stopper.reset();
     let img = await RawImage.fromBlob(image);
     // Smaller pictures mean far less work for the phone's processor.
-    const max = level === 'cpu' ? 320 : 640;
+    const max = level === 'cpu' ? 320 : 768;
     const scale = max / Math.max(img.width, img.height);
     if (scale < 1) img = await img.resize(Math.round(img.width * scale), Math.round(img.height * scale));
     // Earlier questions about the same photo, so follow-ups like "what color is it?" make sense.

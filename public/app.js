@@ -133,12 +133,12 @@ function onWorker(e) {
       worker.postMessage({ type: 'ask', id: current.id, image: photoBlob, question: q, history });
     }
   } else if (m.type === 'token' && current && m.id === current.id) {
-    current.el.classList.remove('thinking');
-    current.el.classList.add('caret');
-    current.el.textContent = m.text;
-    $('photo').classList.remove('scanning');
-    scrollDown();
+    // The answer is shown in one piece when it's finished, not word by word.
   } else if (m.type === 'done' && current && m.id === current.id) {
+    current.el.classList.remove('thinking');
+    current.el.style.animation = 'none';
+    void current.el.offsetWidth;
+    current.el.style.animation = '';
     current.el.textContent = m.text || 'No answer this time. Try asking in a different way.';
     if (m.text) history.push({ q: current.question, a: m.text });
     try { navigator.vibrate?.(18); } catch {}
@@ -275,7 +275,14 @@ function ask(q) {
   follow = true;
   bubble('me', q);
   const el = bubble('ai thinking', '');
-  el.innerHTML = '<span class="dots" aria-label="Thinking"><i></i><i></i><i></i></span>';
+  el.innerHTML = '<span class="dots" aria-label="Thinking"><i></i><i></i><i></i></span><span class="wait"></span>';
+  const started = Date.now();
+  const tick = setInterval(() => {
+    const w = el.querySelector('.wait');
+    if (!w) { clearInterval(tick); return; }
+    const sec = Math.round((Date.now() - started) / 1000);
+    if (sec >= 5) w.textContent = `Thinking… ${sec}s`;
+  }, 1000);
   $('photo').classList.add('scanning');
   current = { id: nextId++, el, question: q };
   busy = true;
