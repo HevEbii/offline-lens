@@ -149,7 +149,12 @@ function friendly(err) {
   return 'Sorry, the AI had a problem with that. Please try again. If it keeps happening, close the app and open it again.';
 }
 
-async function ask({ id, image, question }) {
+const SYSTEM = 'You are Offline Lens, a sharp and friendly assistant that looks at the user\'s photo. '
+  + 'Look carefully at the whole image, including small details and any text. '
+  + 'Answer the question directly in one to three short sentences. If you are not sure, say what you can see. '
+  + 'Give more detail only if the user asks for it.';
+
+async function ask({ id, image, question, history = [] }) {
   if (!model) { post('error', { id, text: 'The AI is not loaded yet.' }); return; }
   try {
     stopper.reset();
@@ -158,10 +163,15 @@ async function ask({ id, image, question }) {
     const max = level === 'cpu' ? 320 : 640;
     const scale = max / Math.max(img.width, img.height);
     if (scale < 1) img = await img.resize(Math.round(img.width * scale), Math.round(img.height * scale));
-    const messages = [
-      { role: 'system', content: 'Answer in one or two short sentences. Give more detail only if the user asks for it.' },
-      { role: 'user', content: [{ type: 'image' }, { type: 'text', text: question }] },
-    ];
+    // Earlier questions about the same photo, so follow-ups like "what color is it?" make sense.
+    // (Fewer on the phone's processor, where every extra word costs time.)
+    const past = history.slice(level === 'cpu' ? -2 : -4);
+    const messages = [{ role: 'system', content: SYSTEM }];
+    past.forEach((t, i) => {
+      messages.push({ role: 'user', content: i === 0 ? [{ type: 'image' }, { type: 'text', text: t.q }] : [{ type: 'text', text: t.q }] });
+      messages.push({ role: 'assistant', content: [{ type: 'text', text: t.a }] });
+    });
+    messages.push({ role: 'user', content: past.length ? [{ type: 'text', text: question }] : [{ type: 'image' }, { type: 'text', text: question }] });
     const prompt = processor.apply_chat_template(messages, { add_generation_prompt: true });
     const inputs = await processor(img, prompt, { add_special_tokens: false });
     let text = '';

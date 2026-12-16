@@ -9,6 +9,7 @@ let photoBlob = null;
 let busy = false;
 let current = null;
 let nextId = 1;
+let history = []; // questions and answers about the current photo
 
 function store(get, val, key = SETUP_KEY) {
   try { return get ? localStorage.getItem(key) : localStorage.setItem(key, val); } catch { return null; }
@@ -129,7 +130,7 @@ function onWorker(e) {
       const q = pendingRetry.question;
       pendingRetry = null;
       current.el.textContent = 'Thinking…';
-      worker.postMessage({ type: 'ask', id: current.id, image: photoBlob, question: q });
+      worker.postMessage({ type: 'ask', id: current.id, image: photoBlob, question: q, history });
     }
   } else if (m.type === 'token' && current && m.id === current.id) {
     current.el.classList.remove('thinking');
@@ -139,6 +140,7 @@ function onWorker(e) {
     scrollDown();
   } else if (m.type === 'done' && current && m.id === current.id) {
     current.el.textContent = m.text || 'No answer this time. Try asking in a different way.';
+    if (m.text) history.push({ q: current.question, a: m.text });
     try { navigator.vibrate?.(18); } catch {}
     finish();
   } else if (m.type === 'error') {
@@ -237,6 +239,7 @@ async function onPick(e) {
   void img.offsetWidth; // restart the "develop" animation
   $('photo').classList.remove('empty');
   $('chat').textContent = '';
+  history = [];
   $('question').focus({ preventScroll: true });
 }
 $('cameraInput').addEventListener('change', onPick);
@@ -279,7 +282,7 @@ function ask(q) {
   $('askBtn').hidden = true;
   $('stopBtn').hidden = false;
   $('question').value = '';
-  worker.postMessage({ type: 'ask', id: current.id, image: photoBlob, question: q });
+  worker.postMessage({ type: 'ask', id: current.id, image: photoBlob, question: q, history });
 }
 
 function finish() {
@@ -301,6 +304,7 @@ $('newBtn').addEventListener('click', () => {
   img.removeAttribute('src');
   $('photo').classList.add('empty');
   $('chat').textContent = '';
+  history = [];
 });
 $('stopBtn').addEventListener('click', () => worker && worker.postMessage({ type: 'stop' }));
 
