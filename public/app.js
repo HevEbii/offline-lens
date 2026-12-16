@@ -83,7 +83,7 @@ function startWorker() {
   worker = new Worker('worker.js', { type: 'module' });
   worker.addEventListener('message', onWorker);
   worker.addEventListener('error', (e) => showSetupError("The AI couldn't start on this phone. Close the app, open it again, and tap Try again."));
-  worker.postMessage({ type: 'load', forceCpu: forceCpu() });
+  worker.postMessage({ type: 'load', forceCpu: forceCpu(), cpuDtype: new URLSearchParams(location.search).get('dtype') });
 }
 
 function mb(n) { return Math.round(n / 1048576); }

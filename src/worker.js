@@ -40,8 +40,10 @@ function dtypeFor(choice) {
   if (choice.device === 'webgpu') {
     return { vision_encoder: 'q4', embed_tokens: 'q4', decoder_model_merged: 'q4' };
   }
-  return { vision_encoder: 'q4', embed_tokens: 'q4', decoder_model_merged: 'q4' };
+  const d = cpuDtype || 'q4';
+  return { vision_encoder: d, embed_tokens: d, decoder_model_merged: d };
 }
+let cpuDtype = null;
 
 function useLocalRuntime(dev) {
   if (self.crossOriginIsolated) {
@@ -187,7 +189,7 @@ async function ask({ id, image, question }) {
 
 self.addEventListener('message', (e) => {
   const m = e.data;
-  if (m.type === 'load') load({ forceCpu: !!m.forceCpu });
+  if (m.type === 'load') { cpuDtype = m.cpuDtype || null; load({ forceCpu: !!m.forceCpu }); }
   else if (m.type === 'ask') ask(m);
   else if (m.type === 'stop') stopper.interrupt();
 });
