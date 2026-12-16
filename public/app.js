@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const SETUP_KEY = 'offlineLens.setupDone';
 const CPU_KEY = 'offlineLens.cpuMode';
+const LEVEL_KEY = 'offlineLens.level';
 const SUGGESTIONS = ['What is in this photo?', 'Read any text in it', 'Describe it in detail', 'What colors do you see?'];
 
 let worker = null;
@@ -12,7 +13,12 @@ let nextId = 1;
 function store(get, val, key = SETUP_KEY) {
   try { return get ? localStorage.getItem(key) : localStorage.setItem(key, val); } catch { return null; }
 }
-const forceCpu = () => store(true, null, CPU_KEY) === '1' || new URLSearchParams(location.search).has('cpu');
+// The safest way of running the AI that worked on this phone so far.
+// (Older versions saved only "safe mode": try the graphics chip once more in its safer setting.)
+function startLevel() {
+  if (new URLSearchParams(location.search).has('cpu')) return 'cpu';
+  return store(true, null, LEVEL_KEY) || (store(true, null, CPU_KEY) === '1' ? 'gpu32' : null);
+}
 let pendingRetry = null;
 
 // ---------- offline shell ----------
@@ -83,7 +89,7 @@ function startWorker() {
   worker = new Worker('worker.js', { type: 'module' });
   worker.addEventListener('message', onWorker);
   worker.addEventListener('error', (e) => showSetupError("The AI couldn't start on this phone. Close the app, open it again, and tap Try again."));
-  worker.postMessage({ type: 'load', forceCpu: forceCpu(), cpuDtype: new URLSearchParams(location.search).get('dtype') });
+  worker.postMessage({ type: 'load', startLevel: startLevel(), cpuDtype: new URLSearchParams(location.search).get('dtype') });
 }
 
 function mb(n) { return Math.round(n / 1048576); }
@@ -97,24 +103,26 @@ function onWorker(e) {
     $('irisNum').hidden = false;
     $('irisNum').textContent = Math.floor(pct) + '%';
     $('progressText').textContent = `Downloading the AI: ${mb(m.loaded)} MB of ${mb(m.total)} MB`;
-    if (pendingRetry && current) current.el.textContent = `Switching to safe mode. Downloading: ${mb(m.loaded)} MB of ${mb(m.total)} MB…`;
+    if (pendingRetry && current) current.el.textContent = `Switching to a safer mode. Downloading: ${mb(m.loaded)} MB of ${mb(m.total)} MB…`;
     setPill('Downloading…');
   } else if (m.type === 'status') {
     $('progressText').textContent = m.text;
     setPill(m.text.replace('…', ''));
-  } else if (m.type === 'cpuMode') {
-    store(false, '1', CPU_KEY);
-  } else if (m.type === 'gpuFailed') {
-    // Graphics chip failed while answering: restart the AI in the safer CPU mode and ask again.
-    store(false, '1', CPU_KEY);
-    pendingRetry = { question: current?.question };
-    if (current) current.el.textContent = 'Your phone\'s graphics chip had trouble, so I\'m switching to the safer mode. The first time, this downloads about 370 MB (use Wi‑Fi)…';
+  } else if (m.type === 'fallback' || m.type === 'gpuFailed') {
+    // This way of running the AI failed on this phone: restart it one step safer.
+    store(false, m.next, LEVEL_KEY);
+    if (m.type === 'gpuFailed') {
+      pendingRetry = { question: current?.question };
+      if (current) current.el.textContent = 'Switching to a safer mode for your phone, one moment…';
+    }
+    $('progressText').textContent = 'Switching to a safer mode for your phone…';
     worker.terminate();
     worker = null;
     startWorker();
   } else if (m.type === 'ready') {
     store(false, '1');
-    setPill(m.device === 'webgpu' ? 'Ready offline' : 'Ready offline (safe mode)', true);
+    store(false, m.level, LEVEL_KEY);
+    setPill(m.level === 'cpu' ? 'Ready offline (safe mode)' : 'Ready offline', true);
     setIris(1);
     showApp();
     if (pendingRetry && current) {
@@ -248,12 +256,20 @@ function bubble(cls, text) {
   scrollDown();
   return el;
 }
-function scrollDown() { window.scrollTo({ top: document.body.scrollHeight }); }
+let follow = true;
+addEventListener('scroll', () => {
+  follow = innerHeight + scrollY >= document.documentElement.scrollHeight - 140;
+}, { passive: true });
+function scrollDown(force = false) {
+  // Keep the newest words in view, unless the person scrolled up to read.
+  if (force || follow) window.scrollTo({ top: document.documentElement.scrollHeight });
+}
 
 function ask(q) {
   q = (q || '').trim();
   if (!q || busy) return;
   if (!photoBlob) { bubble('ai err', 'First take a photo or choose one from your gallery.'); return; }
+  follow = true;
   bubble('me', q);
   const el = bubble('ai thinking', '');
   el.innerHTML = '<span class="dots" aria-label="Thinking"><i></i><i></i><i></i></span>';

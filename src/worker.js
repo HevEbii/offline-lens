@@ -22,28 +22,35 @@ function post(type, data = {}) {
   self.postMessage({ type, ...data });
 }
 
-async function pickDevice() {
+// Ways to run the AI, fastest first:
+//   gpu16: graphics chip, half precision (fastest, needs newest chips)
+//   gpu32: graphics chip, full precision (works on more phones)
+//   cpu:   phone processor (slowest, works everywhere)
+// gpu32 and cpu use the same AI files, so stepping down between them downloads nothing.
+const LEVELS = ['gpu16', 'gpu32', 'cpu'];
+
+async function bestLevel() {
   try {
-    if (!navigator.gpu) return { device: 'wasm' };
+    if (!navigator.gpu) return 'cpu';
     const adapter = await navigator.gpu.requestAdapter();
-    if (!adapter) return { device: 'wasm' };
-    return { device: 'webgpu', f16: adapter.features.has('shader-f16') };
+    if (!adapter) return 'cpu';
+    return adapter.features.has('shader-f16') ? 'gpu16' : 'gpu32';
   } catch {
-    return { device: 'wasm' };
+    return 'cpu';
   }
 }
 
-function dtypeFor(choice) {
-  if (choice.device === 'webgpu' && choice.f16) {
-    return { vision_encoder: 'fp16', embed_tokens: 'fp16', decoder_model_merged: 'q4f16' };
-  }
-  if (choice.device === 'webgpu') {
-    return { vision_encoder: 'q4', embed_tokens: 'q4', decoder_model_merged: 'q4' };
-  }
-  const d = cpuDtype || 'q4';
+function nextLevel(level) {
+  return LEVELS[LEVELS.indexOf(level) + 1] || null;
+}
+
+function dtypeFor(level) {
+  if (level === 'gpu16') return { vision_encoder: 'fp16', embed_tokens: 'fp16', decoder_model_merged: 'q4f16' };
+  const d = (level === 'cpu' && cpuDtype) || 'q4';
   return { vision_encoder: d, embed_tokens: d, decoder_model_merged: d };
 }
 let cpuDtype = null;
+let level = 'cpu';
 
 function useLocalRuntime(dev) {
   if (self.crossOriginIsolated) {
@@ -92,38 +99,35 @@ async function purgeGpuFiles() {
   } catch {}
 }
 
-async function load({ forceCpu = false } = {}) {
-  if (model) { post('ready', { device }); return; }
-  let choice = forceCpu ? { device: 'wasm' } : await pickDevice();
-  if (choice.device === 'wasm') purgeGpuFiles();
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      useLocalRuntime(choice.device);
-      post('status', { text: 'Getting the AI ready…' });
-      processor = processor || await AutoProcessor.from_pretrained(MODEL_ID, { progress_callback: onProgress });
-      model = await AutoModelForImageTextToText.from_pretrained(MODEL_ID, {
-        device: choice.device,
-        dtype: dtypeFor(choice),
-        progress_callback: onProgress,
-      });
-      device = choice.device;
-      post('status', { text: 'Testing the AI on your phone…' });
-      await warmUp();
-      post('ready', { device });
-      return;
-    } catch (err) {
-      console.error(err);
-      await dropModel();
-      if (choice.device === 'webgpu') {
-        post('cpuMode');
-        post('status', { text: 'Switching to the safer mode for your phone…' });
-        choice = { device: 'wasm' };
-        purgeGpuFiles();
-        continue;
-      }
-      post('error', { text: friendly(err) });
+async function load({ startLevel = null } = {}) {
+  if (model) { post('ready', { level }); return; }
+  const best = await bestLevel();
+  // Never start above what this phone supports, or above a level that already failed.
+  level = LEVELS[Math.max(LEVELS.indexOf(best), LEVELS.indexOf(startLevel || best))];
+  if (level !== 'gpu16') purgeGpuFiles();
+  device = level === 'cpu' ? 'wasm' : 'webgpu';
+  try {
+    useLocalRuntime(device);
+    post('status', { text: 'Getting the AI ready…' });
+    processor = processor || await AutoProcessor.from_pretrained(MODEL_ID, { progress_callback: onProgress });
+    model = await AutoModelForImageTextToText.from_pretrained(MODEL_ID, {
+      device,
+      dtype: dtypeFor(level),
+      progress_callback: onProgress,
+    });
+    post('status', { text: 'Testing the AI on your phone…' });
+    await warmUp();
+    post('ready', { level });
+  } catch (err) {
+    console.error(err);
+    await dropModel();
+    const next = nextLevel(level);
+    if (next && !/fetch|network|Failed to load|NetworkError/i.test(String(err && err.message || err))) {
+      // This way of running failed on this phone: the app restarts the AI one step safer.
+      post('fallback', { next });
       return;
     }
+    post('error', { text: friendly(err) });
   }
 }
 
@@ -151,11 +155,11 @@ async function ask({ id, image, question }) {
     stopper.reset();
     let img = await RawImage.fromBlob(image);
     // Smaller pictures mean far less work for the phone's processor.
-    const max = device === 'webgpu' ? 768 : 384;
+    const max = level === 'cpu' ? 320 : 640;
     const scale = max / Math.max(img.width, img.height);
     if (scale < 1) img = await img.resize(Math.round(img.width * scale), Math.round(img.height * scale));
     const messages = [
-      { role: 'system', content: 'You are a helpful assistant. Answer clearly and briefly, in a few sentences at most.' },
+      { role: 'system', content: 'Answer in one or two short sentences. Give more detail only if the user asks for it.' },
       { role: 'user', content: [{ type: 'image' }, { type: 'text', text: question }] },
     ];
     const prompt = processor.apply_chat_template(messages, { add_generation_prompt: true });
@@ -169,7 +173,7 @@ async function ask({ id, image, question }) {
     await model.generate({
       ...inputs,
       do_sample: false,
-      max_new_tokens: 256,
+      max_new_tokens: level === 'cpu' ? 120 : 256,
       repetition_penalty: 1.08,
       streamer,
       stopping_criteria: stopper,
@@ -177,10 +181,10 @@ async function ask({ id, image, question }) {
     post('done', { id, text: text.trim() });
   } catch (err) {
     console.error(err);
-    if (device === 'webgpu') {
-      // The graphics chip failed mid-answer: tell the app to restart in CPU mode.
+    if (level !== 'cpu') {
+      // The graphics chip failed mid-answer: the app restarts the AI one step safer.
       await dropModel();
-      post('gpuFailed', { id });
+      post('gpuFailed', { id, next: nextLevel(level) });
       return;
     }
     post('error', { id, text: friendly(err) });
@@ -189,7 +193,7 @@ async function ask({ id, image, question }) {
 
 self.addEventListener('message', (e) => {
   const m = e.data;
-  if (m.type === 'load') { cpuDtype = m.cpuDtype || null; load({ forceCpu: !!m.forceCpu }); }
+  if (m.type === 'load') { cpuDtype = m.cpuDtype || null; load({ startLevel: m.startLevel }); }
   else if (m.type === 'ask') ask(m);
   else if (m.type === 'stop') stopper.interrupt();
 });
