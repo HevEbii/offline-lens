@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Offline Lens</title>
+<meta name="description" content="Ask questions about your photos with an AI that runs on your phone, even with no internet.">
+<meta name="theme-color" content="#1b3cff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Offline Lens">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="dot"></span>Offline Lens</div>
+  <span id="pill" class="pill">Not set up</span>
+</header>
+
+<main>
+  <section id="setup" class="setup" hidden>
+    <h1>Your own AI that sees photos. No internet needed.</h1>
+    <p>Take a photo or pick one from your gallery, then ask anything about it. Everything stays on your phone.</p>
+    <ol class="steps">
+      <li id="installStep">Add this app to your home screen first. <span id="installHow"></span></li>
+      <li>Connect to Wi‑Fi and tap the button below. It downloads the AI once (about 450 to 550 MB).</li>
+      <li>After that it works in airplane mode.</li>
+    </ol>
+    <button id="installBtn" class="ghost" hidden>Install app</button>
+    <button id="downloadBtn" class="primary">Download the AI</button>
+    <div id="progressWrap" class="progress" hidden>
+      <div class="bar"><div id="bar"></div></div>
+      <div id="progressText" class="small">Starting…</div>
+      <div class="small">Keep this screen open until it finishes.</div>
+    </div>
+    <p id="setupError" class="error" hidden></p>
+  </section>
+
+  <section id="app" class="app" hidden>
+    <div id="photo" class="photo empty">
+      <img id="preview" alt="">
+      <div class="placeholder">Take a photo or choose one to start</div>
+    </div>
+    <div class="pick">
+      <label class="primary">
+        <input id="cameraInput" type="file" accept="image/*" capture="environment">
+        📷 Camera
+      </label>
+      <label class="ghost">
+        <input id="galleryInput" type="file" accept="image/*">
+        🖼️ Gallery
+      </label>
+    </div>
+    <div id="chips" class="chips"></div>
+    <div id="chat" class="chat" aria-live="polite"></div>
+  </section>
+</main>
+
+<form id="askForm" class="ask" hidden>
+  <input id="question" type="text" placeholder="Ask about the photo…" autocomplete="off" enterkeyhint="send">
+  <button id="askBtn" class="primary" type="submit">Ask</button>
+  <button id="stopBtn" class="ghost" type="button" hidden>Stop</button>
+</form>
+
+<script src="app.js" type="module"></script>
+</body>
+</html>

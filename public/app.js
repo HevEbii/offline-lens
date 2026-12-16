@@ -1,0 +1,206 @@
+const $ = (id) => document.getElementById(id);
+const SETUP_KEY = 'offlineLens.setupDone';
+const SUGGESTIONS = ['What is in this photo?', 'Read any text in it', 'Describe it in detail', 'What colors do you see?'];
+
+let worker = null;
+let photoBlob = null;
+let busy = false;
+let current = null;
+let nextId = 1;
+
+function store(get, val) {
+  try { return get ? localStorage.getItem(SETUP_KEY) : localStorage.setItem(SETUP_KEY, val); } catch { return null; }
+}
+
+// ---------- offline shell ----------
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+// ---------- install help ----------
+const isStandalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let installEvent = null;
+if (isStandalone) {
+  $('installStep').textContent = 'App installed on your home screen. ✓';
+} else if (isIOS) {
+  $('installHow').textContent = 'In Safari, tap the Share button, then "Add to Home Screen". Then open the app from your home screen and continue there.';
+} else {
+  $('installHow').textContent = 'In Chrome, tap the ⋮ menu, then "Add to Home screen" or "Install app".';
+}
+addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installEvent = e;
+  $('installBtn').hidden = false;
+});
+$('installBtn').addEventListener('click', async () => {
+  if (!installEvent) return;
+  installEvent.prompt();
+  await installEvent.userChoice.catch(() => {});
+  installEvent = null;
+  $('installBtn').hidden = true;
+});
+
+// ---------- AI worker ----------
+function startWorker() {
+  if (worker) return;
+  worker = new Worker('worker.js', { type: 'module' });
+  worker.addEventListener('message', onWorker);
+  worker.addEventListener('error', (e) => showSetupError('The AI could not start on this phone. ' + (e.message || '')));
+  worker.postMessage({ type: 'load' });
+}
+
+function mb(n) { return Math.round(n / 1048576); }
+
+function onWorker(e) {
+  const m = e.data;
+  if (m.type === 'progress') {
+    const pct = m.total ? Math.min(100, (m.loaded / m.total) * 100) : 0;
+    $('bar').style.width = pct.toFixed(1) + '%';
+    $('progressText').textContent = `Downloading the AI: ${mb(m.loaded)} MB of ${mb(m.total)} MB`;
+    setPill('Downloading…');
+  } else if (m.type === 'status') {
+    $('progressText').textContent = m.text;
+    setPill(m.text.replace('…', ''));
+  } else if (m.type === 'ready') {
+    store(false, '1');
+    setPill('Ready, works offline', true);
+    showApp();
+  } else if (m.type === 'token' && current && m.id === current.id) {
+    current.el.classList.remove('thinking');
+    current.el.textContent = m.text;
+    scrollDown();
+  } else if (m.type === 'done' && current && m.id === current.id) {
+    current.el.textContent = m.text || '(No answer. Try asking another way.)';
+    finish();
+  } else if (m.type === 'error') {
+    if (current && m.id === current.id) {
+      current.el.classList.remove('thinking');
+      current.el.classList.add('err');
+      current.el.textContent = m.text;
+      finish();
+    } else {
+      showSetupError(m.text);
+    }
+  }
+}
+
+function setPill(text, ok = false) {
+  $('pill').textContent = text;
+  $('pill').classList.toggle('ok', ok);
+}
+
+function showSetupError(text) {
+  $('setup').hidden = false;
+  $('app').hidden = true;
+  $('askForm').hidden = true;
+  $('setupError').hidden = false;
+  $('setupError').textContent = text;
+  $('downloadBtn').disabled = false;
+  $('downloadBtn').textContent = 'Try again';
+  $('progressWrap').hidden = true;
+  setPill('Not ready');
+  if (worker) { worker.terminate(); worker = null; }
+}
+
+function showApp() {
+  $('setup').hidden = true;
+  $('app').hidden = false;
+  $('askForm').hidden = false;
+}
+
+$('downloadBtn').addEventListener('click', async () => {
+  $('downloadBtn').disabled = true;
+  $('setupError').hidden = true;
+  $('progressWrap').hidden = false;
+  try { await navigator.storage?.persist?.(); } catch {}
+  startWorker();
+});
+
+// ---------- photos ----------
+async function shrink(file) {
+  // Make big camera photos smaller so the AI answers faster.
+  const max = 768;
+  try {
+    const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * scale);
+    c.height = Math.round(bmp.height * scale);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    bmp.close?.();
+    return await new Promise((res) => c.toBlob((b) => res(b || file), 'image/jpeg', 0.9));
+  } catch {
+    return file;
+  }
+}
+
+async function onPick(e) {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  photoBlob = await shrink(file);
+  const url = URL.createObjectURL(photoBlob);
+  const img = $('preview');
+  if (img.src) URL.revokeObjectURL(img.src);
+  img.src = url;
+  $('photo').classList.remove('empty');
+  $('chat').textContent = '';
+  $('question').focus({ preventScroll: true });
+}
+$('cameraInput').addEventListener('change', onPick);
+$('galleryInput').addEventListener('change', onPick);
+
+$('chips').innerHTML = SUGGESTIONS.map((s) => `<button type="button">${s}</button>`).join('');
+$('chips').addEventListener('click', (e) => {
+  if (e.target.tagName === 'BUTTON') ask(e.target.textContent);
+});
+
+// ---------- asking ----------
+function bubble(cls, text) {
+  const el = document.createElement('div');
+  el.className = 'msg ' + cls;
+  el.textContent = text;
+  $('chat').appendChild(el);
+  scrollDown();
+  return el;
+}
+function scrollDown() { window.scrollTo({ top: document.body.scrollHeight }); }
+
+function ask(q) {
+  q = (q || '').trim();
+  if (!q || busy) return;
+  if (!photoBlob) { bubble('ai err', 'First take a photo or choose one from your gallery.'); return; }
+  bubble('me', q);
+  const el = bubble('ai thinking', 'Thinking…');
+  current = { id: nextId++, el };
+  busy = true;
+  $('askBtn').hidden = true;
+  $('stopBtn').hidden = false;
+  $('question').value = '';
+  worker.postMessage({ type: 'ask', id: current.id, image: photoBlob, question: q });
+}
+
+function finish() {
+  busy = false;
+  current = null;
+  $('askBtn').hidden = false;
+  $('stopBtn').hidden = true;
+  scrollDown();
+}
+
+$('askForm').addEventListener('submit', (e) => { e.preventDefault(); ask($('question').value); });
+$('stopBtn').addEventListener('click', () => worker && worker.postMessage({ type: 'stop' }));
+
+// ---------- start ----------
+if (store(true) === '1') {
+  // Already downloaded before: load straight from the phone.
+  $('setup').hidden = false;
+  $('downloadBtn').disabled = true;
+  $('progressWrap').hidden = false;
+  $('progressText').textContent = 'Loading the AI from your phone…';
+  setPill('Loading');
+  startWorker();
+} else {
+  $('setup').hidden = false;
+}
