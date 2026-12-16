@@ -151,7 +151,9 @@ function friendly(err) {
 
 const SYSTEM = 'You are Offline Lens, a sharp and friendly assistant that looks at the user\'s photo. '
   + 'Look carefully at the whole image, including small details and any text. '
-  + 'Answer the question directly in one to three short sentences. If you are not sure, say what you can see. '
+  + 'Describe positions exactly as they appear (top, bottom, left, right). '
+  + 'Only state what you can clearly see. Do not guess names, brands or apps, and only quote text you can actually read. '
+  + 'Answer the question directly in one to three short sentences. If you are not sure, say so. '
   + 'Give more detail only if the user asks for it.';
 
 async function ask({ id, image, question, history = [] }) {
@@ -160,8 +162,10 @@ async function ask({ id, image, question, history = [] }) {
     stopper.reset();
     let img = await RawImage.fromBlob(image);
     // Smaller pictures mean far less work for the phone's processor.
-    const max = level === 'cpu' ? 448 : 768;
-    const scale = max / Math.max(img.width, img.height);
+    // Limit the photo by area (not by its longest side), so tall phone screenshots
+    // keep enough width for the AI to read text and see faces.
+    const side = level === 'cpu' ? 448 : 768;
+    const scale = Math.sqrt((side * side) / (img.width * img.height));
     if (scale < 1) img = await img.resize(Math.round(img.width * scale), Math.round(img.height * scale));
     // Earlier questions about the same photo, so follow-ups like "what color is it?" make sense.
     // (Fewer on the phone's processor, where every extra word costs time.)
