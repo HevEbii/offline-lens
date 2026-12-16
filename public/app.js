@@ -226,11 +226,85 @@ async function shrink(file) {
   }
 }
 
+let fullUrl = null;
+
+// ---------- full-screen photo viewer (tap the photo) ----------
+const view = { s: 1, x: 0, y: 0, pts: new Map(), start: null, lastTap: 0 };
+function applyView() {
+  $('viewerImg').style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.s})`;
+}
+function openViewer() {
+  if (!fullUrl || $('photo').classList.contains('empty')) return;
+  $('viewerImg').src = fullUrl;
+  Object.assign(view, { s: 1, x: 0, y: 0 });
+  applyView();
+  $('viewer').hidden = false;
+  document.body.style.overflow = 'hidden';
+  $('viewerClose').focus();
+}
+function closeViewer() {
+  $('viewer').hidden = true;
+  document.body.style.overflow = '';
+}
+$('photo').addEventListener('click', openViewer);
+$('viewerClose').addEventListener('click', closeViewer);
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('viewer').hidden) closeViewer(); });
+const stage = $('viewerStage');
+stage.addEventListener('pointerdown', (e) => {
+  stage.setPointerCapture(e.pointerId);
+  view.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const p = [...view.pts.values()];
+  view.start = { s: view.s, x: view.x, y: view.y, p0: p[0], d: p.length > 1 ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 0, moved: false };
+});
+stage.addEventListener('pointermove', (e) => {
+  if (!view.pts.has(e.pointerId) || !view.start) return;
+  view.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const p = [...view.pts.values()];
+  const st = view.start;
+  if (p.length > 1 && st.d) {
+    // pinch to zoom
+    view.s = Math.min(6, Math.max(1, st.s * Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) / st.d));
+    st.moved = true;
+  } else if (view.s > 1) {
+    // drag to move around a zoomed photo
+    view.x = st.x + (p[0].x - st.p0.x);
+    view.y = st.y + (p[0].y - st.p0.y);
+    st.moved = true;
+  } else if (Math.hypot(p[0].x - st.p0.x, p[0].y - st.p0.y) > 8) {
+    st.moved = true;
+  }
+  if (view.s === 1) { view.x = 0; view.y = 0; }
+  applyView();
+});
+function endPointer(e) {
+  const st = view.start;
+  view.pts.delete(e.pointerId);
+  if (view.pts.size) { const p = [...view.pts.values()]; view.start = { ...st, s: view.s, x: view.x, y: view.y, p0: p[0], d: 0 }; return; }
+  if (st && !st.moved) {
+    const now = Date.now();
+    if (now - view.lastTap < 300) {
+      // double-tap: zoom in, or back out
+      Object.assign(view, view.s > 1 ? { s: 1, x: 0, y: 0 } : { s: 2.5, x: 0, y: 0 });
+      $('viewerImg').classList.add('ease');
+      applyView();
+      setTimeout(() => $('viewerImg').classList.remove('ease'), 250);
+      view.lastTap = 0;
+    } else {
+      view.lastTap = now;
+    }
+  }
+  view.start = null;
+}
+stage.addEventListener('pointerup', endPointer);
+stage.addEventListener('pointercancel', endPointer);
+
 async function onPick(e) {
   const file = e.target.files && e.target.files[0];
   e.target.value = '';
   if (!file) return;
   photoBlob = await shrink(file);
+  if (fullUrl) URL.revokeObjectURL(fullUrl);
+  fullUrl = URL.createObjectURL(file); // full-size original for the viewer
   const url = URL.createObjectURL(photoBlob);
   const img = $('preview');
   if (img.src) URL.revokeObjectURL(img.src);
@@ -309,6 +383,7 @@ $('newBtn').addEventListener('click', () => {
   const img = $('preview');
   if (img.src) URL.revokeObjectURL(img.src);
   img.removeAttribute('src');
+  if (fullUrl) { URL.revokeObjectURL(fullUrl); fullUrl = null; }
   $('photo').classList.add('empty');
   $('chat').textContent = '';
   history = [];
