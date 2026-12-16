@@ -44,6 +44,9 @@ function dtypeFor(choice) {
 }
 
 function useLocalRuntime(dev) {
+  if (self.crossOriginIsolated) {
+    env.backends.onnx.wasm.numThreads = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
+  }
   // Serve the ONNX runtime from this app (not a CDN) so it works offline.
   const name = dev === 'webgpu' ? 'ort-wasm-simd-threaded.asyncify' : 'ort-wasm-simd-threaded';
   env.backends.onnx.wasm.wasmPaths = {
@@ -144,11 +147,15 @@ async function ask({ id, image, question }) {
   if (!model) { post('error', { id, text: 'The AI is not loaded yet.' }); return; }
   try {
     stopper.reset();
-    const img = await RawImage.fromBlob(image);
-    const messages = [{
-      role: 'user',
-      content: [{ type: 'image' }, { type: 'text', text: question }],
-    }];
+    let img = await RawImage.fromBlob(image);
+    // Smaller pictures mean far less work for the phone's processor.
+    const max = device === 'webgpu' ? 768 : 384;
+    const scale = max / Math.max(img.width, img.height);
+    if (scale < 1) img = await img.resize(Math.round(img.width * scale), Math.round(img.height * scale));
+    const messages = [
+      { role: 'system', content: 'You are a helpful assistant. Answer clearly and briefly, in a few sentences at most.' },
+      { role: 'user', content: [{ type: 'image' }, { type: 'text', text: question }] },
+    ];
     const prompt = processor.apply_chat_template(messages, { add_generation_prompt: true });
     const inputs = await processor(img, prompt, { add_special_tokens: false });
     let text = '';
@@ -160,7 +167,7 @@ async function ask({ id, image, question }) {
     await model.generate({
       ...inputs,
       do_sample: false,
-      max_new_tokens: 384,
+      max_new_tokens: 256,
       repetition_penalty: 1.08,
       streamer,
       stopping_criteria: stopper,

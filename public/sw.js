@@ -1,6 +1,6 @@
 // Keeps the app itself available with no internet.
 // (The AI model files are stored separately by the AI library.)
-const CACHE = 'offline-lens-v2';
+const CACHE = 'offline-lens-v3';
 const SHELL = [
   './', 'index.html', 'style.css', 'app.js', 'worker.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
