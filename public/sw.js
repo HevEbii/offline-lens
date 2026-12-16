@@ -1,6 +1,6 @@
 // Keeps the app itself available with no internet.
 // (The AI model files are stored separately by the AI library.)
-const CACHE = 'offline-lens-v3';
+const CACHE = 'offline-lens-v4';
 const SHELL = [
   './', 'index.html', 'style.css', 'app.js', 'worker.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
@@ -35,7 +35,7 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
   // Network first (so updates arrive), fall back to the saved copy when offline.
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, { cache: 'no-cache' })
       .then((res) => {
         if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
         return isolate(res);
