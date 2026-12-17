@@ -51,7 +51,7 @@ jobs:
       - name: Show build errors
         if: failure()
         run: |
-          msg=$(grep -E "^e: |error:|What went wrong|Could not|> " "$RUNNER_TEMP/build.log" | grep -v "^> Task" | head -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          msg=$(grep -E "^e: |error:|What went wrong|Could not|Caused by|> " "$RUNNER_TEMP/build.log" | grep -v "^> Task" | head -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
           echo "::error title=Build failed::$msg"
 
       - name: Keep the APK
