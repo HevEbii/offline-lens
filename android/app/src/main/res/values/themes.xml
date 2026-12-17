@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="lens_bg">#0B1020</color>
+  <color name="icon_bg">#1B3CFF</color>
+  <style name="Theme.OfflineLens" parent="android:Theme.Material.NoActionBar">
+    <item name="android:windowBackground">@color/lens_bg</item>
+    <item name="android:statusBarColor">@android:color/transparent</item>
+    <item name="android:navigationBarColor">@android:color/transparent</item>
+  </style>
+</resources>
