@@ -15,7 +15,7 @@ val keystorePassword = System.getenv("LENS_KEYSTORE_PASSWORD") ?: ""
 
 android {
   namespace = "io.github.hevebii.offlinelens"
-  compileSdk = 36
+  compileSdk { version = release(37) { minorApiLevel = 1 } }
 
   defaultConfig {
     applicationId = "io.github.hevebii.offlinelens"
